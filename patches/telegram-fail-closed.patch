@@ -1,0 +1,50 @@
+--- a/lib/services/telegram_service.dart
++++ b/lib/services/telegram_service.dart
+@@ -7,6 +7,19 @@
+ import '../models/task_history_entry.dart';
+ import 'settings_service.dart';
+ 
++/// Returns whether a Telegram chat is explicitly trusted to control the app.
++/// An empty allow-list and empty owner ID intentionally authorize nobody.
++bool isTelegramChatAuthorized({
++  required String chatId,
++  required List<String> allowedChatIds,
++  required String ownerChatId,
++}) {
++  if (chatId.isEmpty) return false;
++  return allowedChatIds.contains(chatId) ||
++      (ownerChatId.isNotEmpty && chatId == ownerChatId);
++}
++
+ /// Remote control through a Telegram bot.
+@@ -14,8 +27,8 @@
+-/// Authorization model: if [SettingsService.telegramAllowedChats] is empty,
+-/// the first chat that writes to the bot becomes the remembered owner.
++/// Authorization is fail-closed: only explicitly configured chat IDs or the
++/// previously paired owner may issue commands. Empty configuration authorizes nobody.
+@@ -95,7 +108,7 @@
+-    final chatId = chat is Map ? '${chat['id']}' : null;
++    final chatId = chat is Map && chat['id'] != null ? '${chat['id']}' : null;
+@@ -103,18 +116,15 @@
+-    // First contact becomes the owner when no allow-list is configured.
+-    if (allowed.isEmpty && owner.isEmpty) {
+-      await settings.setTelegramOwnerChatId(chatId);
+-      await sendMessage(chatId,
+-          '👋 PrivateAgent paired with this chat. Send me any task, e.g.\\n'
+-          '"Open YouTube and search for lofi music".\\n\\n'
+-          'Commands: /status /screenshot /cancel');
+-      return;
+-    }
+-    final isAuthorized =
+-        allowed.contains(chatId) || (allowed.isEmpty && chatId == owner);
+-    if (!isAuthorized) return;
++    // Never trust the first inbound Telegram message as an ownership proof.
++    if (!isTelegramChatAuthorized(
++      chatId: chatId,
++      allowedChatIds: allowed,
++      ownerChatId: owner,
++    )) return;
++
++// Settings UI: require an explicit allow-list; do not advertise auto-pairing.
++// Change hint to: Comma-separated Telegram Chat IDs (required)
++// Change unpaired message to explain that commands are blocked until a trusted ID is saved.
